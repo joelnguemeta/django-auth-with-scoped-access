@@ -1,0 +1,27 @@
+{
+  "description": "A cyclic assignment grants no scoped authority; a valid neighboring subtree remains accessible.",
+  "config": {"hierarchy": ["REGION", "TEAM"], "root_level": null, "role_owner_levels": [], "grantable_permissions": "self"},
+  "nodes": [
+    {"id": "region", "level": "REGION"},
+    {"id": "team", "level": "TEAM", "parent": "region"},
+    {"id": "too-deep", "level": "TEAM", "parent": "team"},
+    {"id": "loop", "level": "TEAM", "parent": "loop"}
+  ],
+  "roles": [{"id": "reader", "permissions": ["app.read"], "owner": null}],
+  "principals": [{"id": "alice", "active": true, "superuser": false, "assignments": [
+    {"role": "reader", "level": "REGION", "node": "region", "status": "ACTIVE"},
+    {"role": "reader", "level": "TEAM", "node": "loop", "status": "ACTIVE"}
+  ]}],
+  "resources": [{"id": "inside", "anchor": "team"}, {"id": "invalid", "anchor": "loop"}, {"id": "deep", "anchor": "too-deep"}],
+  "now": "2026-11-29T12:00:00Z",
+  "checks": [
+    {"type": "perm", "principal": "alice", "permission": "app.read", "resource": "invalid", "expect": false},
+    {"type": "perm", "principal": "alice", "permission": "app.read", "resource": "deep", "expect": false},
+    {"type": "resource_visible", "principal": "alice", "resource": "deep", "expect": false},
+    {"type": "write_guard", "principal": "alice", "resource": "invalid", "expect": false},
+    {"type": "resource_visible", "principal": "alice", "resource": "invalid", "expect": false},
+    {"type": "accessible_nodes", "principal": "alice", "level": "TEAM", "expect": ["team"]},
+    {"type": "perm", "principal": "alice", "permission": "app.read", "resource": "inside", "expect": true},
+    {"type": "resource_visible", "principal": "alice", "resource": "inside", "expect": true}
+  ]
+}

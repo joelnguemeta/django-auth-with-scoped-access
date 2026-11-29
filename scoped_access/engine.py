@@ -56,12 +56,17 @@ def resolve_anchor(obj) -> tuple[str, object | None]:
 
 
 def iter_ancestors(node):
-    """Yields the node then its ancestors, walking declared parent accessors."""
-    cfg = get_config()
-    while node is not None:
-        yield node
-        accessor = cfg.hierarchy.parent_accessor_for_model(type(node))
+    """Yield a complete, bounded chain; malformed chains supply no ancestors."""
+    hierarchy = get_config().hierarchy
+    chain = []
+    for _ in range(hierarchy.modeled_depth):
+        if node is None:
+            break
+        chain.append(node)
+        accessor = hierarchy.parent_accessor_for_model(type(node))
         node = _follow(node, accessor) if accessor else None
+    if node is None:
+        yield from chain
 
 
 def _same_node(assignment, node) -> bool:
@@ -103,6 +108,7 @@ def _assignment_scope_is_valid(assignment) -> bool:
             and not level.is_root
             and level.model is type(scope)
             and level.queryset().filter(pk=scope.pk).exists()
+            and next(iter_ancestors(scope), None) is not None
         ):
             return True
     logger.warning(
@@ -324,6 +330,19 @@ def _rank_or_none(hierarchy, assignment) -> int | None:
         return None
 
 
+def _terminating_chain_q(hierarchy, model, prefix=""):
+    """SQL counterpart to iter_ancestors: the next node after the depth bound must be null."""
+    path = [prefix] if prefix else []
+    for _ in range(hierarchy.modeled_depth):
+        parent = hierarchy.parent_accessor_for_model(model)
+        if not parent:
+            return Q()  # The schema itself guarantees termination.
+        path.append(parent)
+        for segment in parent.split("__"):
+            model = model._meta.get_field(segment).related_model
+    return Q(**{"__".join([*path, "isnull"]): True})
+
+
 def accessible_nodes(user, level_name: str, at=None, permission: str | None = None):
     """QuerySet of nodes at `level_name` the user's assignments reach."""
     cfg = get_config()
@@ -352,7 +371,7 @@ def accessible_nodes(user, level_name: str, at=None, permission: str | None = No
             q |= Q(pk=a.scope_id)
         else:
             q |= Q(**{f"{_up_path(cfg.hierarchy, target_rank, a_rank)}__pk": a.scope_id})
-    return qs.filter(q).distinct()
+    return qs.filter(q, _terminating_chain_q(cfg.hierarchy, level.model)).distinct()
 
 
 def _anchor_target_levels(model):
@@ -420,6 +439,8 @@ def scope_filter_q(user, model, at=None, permission: str | None = None) -> Q:
             up = _up_path(cfg.hierarchy, rank, a_rank)
             path = f"{anchor}__{up}" if up else anchor
             q |= Q(**{f"{path}__pk": a.scope_id})
+    if target_levels:
+        q &= _terminating_chain_q(cfg.hierarchy, target_levels[0][1].model, anchor)
     return q
 
 

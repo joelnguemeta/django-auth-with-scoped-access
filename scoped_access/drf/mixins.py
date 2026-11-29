@@ -89,7 +89,7 @@ def _required_scoped_permissions(request, view, model) -> tuple[str, ...]:
 
 
 class ScopeQuerySetMixin:
-    """Filters list responses to the caller's scope, at the database level.
+    """Filters collection responses to the caller's scope, at the database level.
 
     When paired with ``ScopedModelPermission``, only assignments containing
     the HTTP method's permission contribute to the filtered queryset.
@@ -116,7 +116,12 @@ class ScopeQuerySetMixin:
             return super().get_queryset().none()
         self._warn_if_detail_routes_are_unprotected()
         qs = super().get_queryset()
-        if not (self.scope_filter_all_actions or getattr(self, "action", None) == "list"):
+        action = getattr(self, "action", None)
+        detail = getattr(self, "detail", None)
+        if detail is None and action:
+            # Direct as_view() mappings may omit the router's detail flag.
+            detail = getattr(getattr(type(self), action, None), "detail", None)
+        if not (self.scope_filter_all_actions or action == "list" or detail is False):
             return qs
         permissions = _required_scoped_permissions(self.request, self, qs.model)
         if permissions:

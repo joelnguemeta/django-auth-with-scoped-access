@@ -9,8 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-11-29
+
+### Fixed
+- Report an invalid hierarchy parent path at startup when it reaches the wrong model.
+- Require an INSERT when creating a role, including when the caller supplies a primary key.
+
 ### Security
 - Fail closed when a window-mode token's freshness state is lost. Existing window tokens issued before this change require a new proof for fresh-only actions.
+- Apply permission-aware queryset filtering to custom DRF collection actions that use `get_queryset()`.
+- Reject cyclic and over-depth ancestry before granting scoped access. Node and resource listings enforce the same depth limit.
+- Bind ReAuth proofs to persisted credentials. A committed password change invalidates proofs based on the previous password, including overlapping issuance. A rolled-back change preserves previously valid proofs.
+
+### Upgrade
+- Complete the rollout on all workers. Updated workers require a new proof for tokens issued by older versions. Consumption now reads credential state from the write database. Integrations and test clients should obtain tokens from the ReAuth endpoint or `ReAuthService.issue()`.
+
+### Tests
+- Add portable assignment lifecycle and password-change cases and exercise concurrency with PostgreSQL and Redis.
 
 ## [0.5.0] - 2026-10-19
 

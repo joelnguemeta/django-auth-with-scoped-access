@@ -21,7 +21,7 @@ class RoleService:
         if not engine.can_manage_role(by, role):
             raise RoleManagementPermissionError("The actor cannot create this role.")
         with managed_role_mutation():
-            role.save()
+            role.save(force_insert=True)
         if permissions:
             role.grant_permissions(*permissions, by=by)
         return role

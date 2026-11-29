@@ -83,6 +83,8 @@ covers(a, r) :=
     OR a.node ∈ ancestor_set(anchor_node(r))        # inclusive subtree rule
 ```
 
+A node chain used for scoped authority MUST terminate within the number of modeled levels. A cyclic or over-depth chain supplies no ancestors, including its starting node. An assignment at such a node grants no effective permissions. Object checks, write guards, node listings and resource listings MUST agree. Superuser and root coverage retain their existing semantics.
+
 Consequences implementations MUST honour:
 
 - Coverage is **inclusive downward**: a REGIONAL assignment covers every district, facility, department… under that region.

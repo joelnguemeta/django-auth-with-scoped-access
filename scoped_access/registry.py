@@ -42,6 +42,7 @@ class Level:
 class Hierarchy:
     def __init__(self, levels: tuple[Level, ...]):
         self.levels = levels
+        self.modeled_depth = sum(not level.is_root for level in levels)
         self._by_name = {lvl.name: lvl for lvl in levels}
 
     def __bool__(self) -> bool:

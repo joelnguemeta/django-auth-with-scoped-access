@@ -57,8 +57,14 @@ class Fixture:
             self.nodes[spec["id"]] = Node.objects.create(
                 slug=spec["id"],
                 level=spec["level"],
-                parent=self.nodes[spec["parent"]] if spec.get("parent") else None,
             )
+
+        # Resolve links after allocating every node, including forward references.
+        for spec in case["nodes"]:
+            if spec.get("parent"):
+                node = self.nodes[spec["id"]]
+                node.parent = self.nodes[spec["parent"]]
+                node.save(update_fields=["parent"])
 
         for spec in case["roles"]:
             fields = {"name": spec["id"]}

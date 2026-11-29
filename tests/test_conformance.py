@@ -159,6 +159,10 @@ def _run_reauth_script(fx: Fixture, spec: dict) -> list[str]:
             clock += timedelta(seconds=step["seconds"])
             continue
         user = fx.users[step["principal"]]
+        if op == "change_password":
+            user.set_password(step["password"])
+            user.save(update_fields=["password"])
+            continue
         if op == "invalidate_all":
             ReAuthService.invalidate_all_for_user(user)
             continue
@@ -280,7 +284,7 @@ def _run_lifecycle_script(fx: Fixture, spec: dict) -> list[str]:
     return failures
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("case_path", CASE_PATHS, ids=lambda p: p.stem)
 def test_conformance(case_path: Path, settings):
     case = json.loads(case_path.read_text())

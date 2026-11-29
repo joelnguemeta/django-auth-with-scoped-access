@@ -63,7 +63,7 @@ def test_password_change_automatically_invalidates_tokens(user):
     assert ReAuthService.consume(fresh, user) is True
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_concurrent_consumption_has_exactly_one_winner(user, monkeypatch):
     token = ReAuthService.issue(user, password=INITIAL_PASSWORD)
     token_key = f"{TOKEN_PREFIX}{token}"
@@ -94,7 +94,7 @@ def test_window_freshness_state_loss_fails_closed(user, settings):
     assert ReAuthService.consume(token, user, fresh=True) is False
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_concurrent_window_fresh_consumption_has_exactly_one_winner(user, settings, monkeypatch):
     settings.SCOPED_ACCESS = {"REAUTH": {"ENABLED": True, "TTL": 300, "MODE": "window"}}
     token = ReAuthService.issue(user, password=INITIAL_PASSWORD)

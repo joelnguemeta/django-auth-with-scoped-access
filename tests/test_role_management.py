@@ -4,6 +4,8 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
+from django.db import IntegrityError, connection
+from django.test.utils import CaptureQueriesContext
 
 from scoped_access import RoleService, engine
 from scoped_access.cache import request_cache
@@ -79,6 +81,17 @@ def test_role_service_enforces_r4_for_creation_and_deletion(role_world):
 
     RoleService.delete(role, by=role_world["manager"])
     assert not Role.objects.filter(pk=role.pk).exists()
+
+
+def test_role_creation_with_existing_pk_is_insert_only(role_world):
+    actor = role_world["bootstrap"]
+    role = RoleService.create(by=actor, name="original")
+    with CaptureQueriesContext(connection) as queries, pytest.raises(IntegrityError):
+        RoleService.create(by=actor, pk=role.pk, name="replacement")
+
+    assert not any(query["sql"].lstrip().upper().startswith("UPDATE ") for query in queries)
+    role.refresh_from_db()
+    assert role.name == "original"
 
 
 def test_permission_changes_enforce_r4_and_r5(role_world):

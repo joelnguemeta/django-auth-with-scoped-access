@@ -1,17 +1,19 @@
 """Spawn-safe Redis consumer, deliberately independent of the parent process."""
 
 
-def consume(token, user_id, fresh, barrier, queue):
+def consume(token, user_id, fresh, barrier, queue, database):
     import django
 
     django.setup()
     from types import SimpleNamespace
 
     from django.core.cache import cache
+    from django.db import connection
 
     from scoped_access.reauth import ReAuthService
     from scoped_access.reauth.service import TOKEN_PREFIX
 
+    connection.settings_dict["NAME"] = database
     original_get = cache.get
 
     def synchronized_get(key, *args, **kwargs):

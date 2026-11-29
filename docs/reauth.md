@@ -177,7 +177,7 @@ curl -X POST https://api.example.com/api/auth/reauth/ \
 - **Single-Use**: Tokens are burned upon first successful consumption or upon expiration.
 - **Foreign-Principal Miss**: Presenting token $T$ minted for User A while authenticating as User B fails closed without burning User A's token.
 - **Signals**: `reauth_issued`, `reauth_consumed` and `reauth_failed` fire with the `user` (never the token value), for audit and alerting.
-- **Automatic Invalidation on Password Change**: When a user's password changes, all active ReAuth tokens for that user are immediately invalidated across all workers via generation counters.
+- **Automatic Invalidation on Password Change**: A committed password change invalidates outstanding proofs across workers. Issuance verifies the persisted user under a row lock. Consumption checks a keyed fingerprint of the current password hash on the write database, including during delivery of the post-commit cache invalidation. Rolling back a password change preserves previously valid proofs. After upgrading, tokens issued by an older worker lack this fingerprint and require a new proof on updated workers. Complete the rollout across all workers to enforce the guarantee everywhere.
 - **Distributed Cache Backend**: In production, ensure `django.core.cache` uses a shared cache backend (for example Redis or Memcached) across all application servers.
 
 !!! warning

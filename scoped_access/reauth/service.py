@@ -10,8 +10,11 @@ from __future__ import annotations
 import secrets
 from datetime import timedelta
 
+from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db import router, transaction
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
 
 from .. import signals
 from ..conf import get_config
@@ -22,6 +25,15 @@ GENERATION_PREFIX = "scoped_access:reauth:generation:"
 LEGACY_USER_INDEX_PREFIX = "scoped_access:reauth:user:"
 USED_PREFIX = "scoped_access:reauth:used:"
 FRESH_PREFIX = "scoped_access:reauth:fresh:"
+
+
+def _principals():
+    model = get_user_model()
+    return model._base_manager.using(router.db_for_write(model))
+
+
+def _credential_tag(encoded_password):
+    return salted_hmac("scoped_access.reauth.credential", encoded_password, algorithm="sha256").hexdigest()
 
 
 class ReAuthService:
@@ -53,7 +65,18 @@ class ReAuthService:
             signals.reauth_failed.send(sender=cls, user=user)
             return None
         verifier_inst = verifiers.get(verifier)
-        if not verifier_inst or not verifier_inst.verify(user, **credentials):
+        generation = cls._generation(user)
+        principals = _principals()
+        # Serialize verification with password saves, including Django's
+        # automatic hash upgrade. A request may carry an older user instance.
+        with transaction.atomic(using=principals.db):
+            principal = principals.select_for_update().filter(pk=user.pk).first()
+            verified = (
+                principal and principal.is_active and verifier_inst and verifier_inst.verify(principal, **credentials)
+            )
+            if verified:
+                credential_tag = _credential_tag(principal.password)
+        if not verified:
             signals.reauth_failed.send(sender=cls, user=user)
             return None
 
@@ -68,7 +91,8 @@ class ReAuthService:
             f"{TOKEN_PREFIX}{token}",
             {
                 "user_id": str(user.pk),
-                "generation": cls._generation(user),
+                "generation": generation,
+                "credential_tag": credential_tag,
                 "expires": (issued_at + timedelta(seconds=ttl)).isoformat(),
             },
             timeout=ttl * 2,  # physical backstop; logical expiry checked in consume()
@@ -83,7 +107,14 @@ class ReAuthService:
         now = at or timezone.now()
         if now >= timezone.datetime.fromisoformat(data["expires"]):
             return False
-        return data.get("generation") == cls._generation(user)
+        if data.get("generation") != cls._generation(user):
+            return False
+        # Check authoritative state even between database commit and delivery
+        # of the cache invalidation callback. Legacy tokens lack this binding.
+        password = _principals().filter(pk=user.pk).values_list("password", flat=True).first()
+        return password is not None and constant_time_compare(
+            data.get("credential_tag", ""), _credential_tag(password)
+        )
 
     @classmethod
     def consume(cls, token: str | None, user, at=None, *, fresh: bool = False) -> bool:

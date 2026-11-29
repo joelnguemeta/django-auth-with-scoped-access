@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from multiprocessing import get_context
 from threading import Barrier, Event
 from time import monotonic
-from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -15,9 +15,12 @@ from django.db import IntegrityError, close_old_connections, connection, transac
 from scoped_access import RoleService
 from scoped_access.exceptions import InvalidAssignmentTransitionError, RoleAssignmentError
 from scoped_access.models import ScopeAssignment
-from scoped_access.reauth import ReAuthService
+from scoped_access.reauth import ReAuthService, service
 from scoped_access.reauth.service import FRESH_PREFIX
 from tests.integration.redis_worker import consume
+
+INITIAL_PASSWORD = "before"
+NEW_PASSWORD = "after"
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
@@ -143,7 +146,7 @@ def test_grant_waits_for_role_permission_change(world):
 def test_redis_consumption_across_processes(settings, mode, fresh):
     settings.SCOPED_ACCESS = {"REAUTH": {"ENABLED": True, "TTL": 300, "MODE": mode}}
     test_proof = "x"
-    user = SimpleNamespace(pk="integration", is_active=True, check_password=lambda value: value == test_proof)
+    user = get_user_model().objects.create_user(username="integration", password=test_proof)
     token = ReAuthService.issue(user, password=test_proof)
     ctx = get_context("spawn")
     barrier, queue = ctx.Barrier(4), ctx.Queue()
@@ -153,7 +156,10 @@ def test_redis_consumption_across_processes(settings, mode, fresh):
 
     previous = os.environ.get("SCOPED_TEST_REAUTH_MODE")
     os.environ["SCOPED_TEST_REAUTH_MODE"] = mode
-    processes = [ctx.Process(target=consume, args=(token, user.pk, fresh, barrier, queue)) for _ in range(4)]
+    processes = [
+        ctx.Process(target=consume, args=(token, user.pk, fresh, barrier, queue, connection.settings_dict["NAME"]))
+        for _ in range(4)
+    ]
     try:
         for process in processes:
             process.start()
@@ -178,9 +184,63 @@ def test_redis_consumption_across_processes(settings, mode, fresh):
 def test_redis_freshness_state_loss_fails_closed(settings):
     settings.SCOPED_ACCESS = {"REAUTH": {"ENABLED": True, "TTL": 300, "MODE": "window"}}
     test_proof = "x"
-    user = SimpleNamespace(pk="integration", is_active=True, check_password=lambda value: value == test_proof)
+    user = get_user_model().objects.create_user(username="integration", password=test_proof)
     token = ReAuthService.issue(user, password=test_proof)
 
     cache.delete(f"{FRESH_PREFIX}{token}")
     assert ReAuthService.consume(token, user, fresh=True) is False
     assert ReAuthService.consume(token, user) is True
+
+
+def test_password_change_commit_and_rollback():
+    users = get_user_model().objects
+    principal = users.create_user(username="password-change", password=INITIAL_PASSWORD)
+    stale = users.get(pk=principal.pk)
+    token = ReAuthService.issue(principal, password=INITIAL_PASSWORD)
+    with transaction.atomic():
+        principal.set_password("discarded")
+        principal.save(update_fields=["password"])
+        transaction.set_rollback(True)
+    assert ReAuthService.consume(token, stale)
+
+    token = ReAuthService.issue(principal, password=INITIAL_PASSWORD)
+    principal.set_password(NEW_PASSWORD)
+    principal.save(update_fields=["password"])
+    assert not ReAuthService.consume(token, stale)
+    assert ReAuthService.issue(stale, password=INITIAL_PASSWORD) is None
+    assert ReAuthService.consume(ReAuthService.issue(stale, password=NEW_PASSWORD), stale)
+
+
+def test_password_change_during_token_publication(monkeypatch):
+    principal = get_user_model().objects.create_user(username="overlap", password=INITIAL_PASSWORD)
+    publish, resume = Event(), Event()
+    original_set = cache.set
+
+    def delayed_set(key, value, *args, **kwargs):
+        if isinstance(value, dict) and "expires" in value:
+            publish.set()
+            assert resume.wait(timeout=10)
+        return original_set(key, value, *args, **kwargs)
+
+    publishing_cache = Mock(wraps=cache)
+    publishing_cache.set.side_effect = delayed_set
+    monkeypatch.setattr(service, "cache", publishing_cache)
+
+    def issue():
+        try:
+            return ReAuthService.issue(principal, password=INITIAL_PASSWORD)
+        finally:
+            close_old_connections()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        issuance = pool.submit(issue)
+        try:
+            assert publish.wait(timeout=10)
+            editor = get_user_model().objects.get(pk=principal.pk)
+            editor.set_password(NEW_PASSWORD)
+            editor.save(update_fields=["password"])
+        finally:
+            resume.set()
+        token = issuance.result(timeout=10)
+    assert token
+    assert not ReAuthService.consume(token, principal)

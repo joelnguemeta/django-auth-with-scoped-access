@@ -157,7 +157,7 @@ Optional module. When enabled:
 1. **Issuance:** the principal presents a fresh proof to a **verifier** (v1: password; future: PIN, TOTP, WebAuthn). On success the implementation issues an opaque random token bound to the principal, stored server-side with TTL `reauth.ttl_seconds` (default 300). Naming an **unknown verifier** MUST fail issuance exactly like a bad proof (no token, no server error) — verifier names are not an enumeration oracle.
 2. **Consumption:** a protected action MUST receive the token (HTTP: header `X-ReAuth-Token`). Verification MUST match the requesting principal and MUST fail on expiry. Its reuse rule depends on `reauth.mode` (§7.7), default `single_use`.
 3. **Failure contract (HTTP):** status 403 with a machine-readable body containing at least `{"reauth_required": true}` so clients can trigger the flow.
-4. **Invalidation:** all outstanding tokens of a principal MUST be invalidated on credential change and SHOULD be invalidatable in bulk (per-principal index).
+4. **Invalidation:** all outstanding tokens of a principal MUST be invalidated on credential change and SHOULD be invalidatable in bulk (per-principal index). After a password change commits, consumption MUST reject proofs based on the previous password, including proofs whose issuance overlaps the change. A rolled-back password change alone MUST NOT invalidate existing proofs.
 5. **Superusers are NOT exempt** from re-authentication.
 6. ReAuth is evaluated *in addition to* — never instead of — the permission decision of §5.
 
@@ -322,7 +322,7 @@ Cases exercising §7 carry a top-level `"reauth": {"ttl": <seconds>, "mode": "si
 {"op": "lose_freshness_state", "principal": "alice", "token": "$t1"}
 ```
 
-`issue.expect` states whether a token is obtained; `$name` references a saved token; `consume` of an unknown/expired/foreign token MUST be false, as MUST a `consume` of an already-used token in `single_use` mode; a failed consume by the wrong principal MUST NOT burn the token. A `consume` step MAY carry `"fresh": true` to require a fresh proof (§7.7). An `issue` step MAY carry a `"verifier"` key; an unknown verifier name MUST yield `expect: false` (§7.1).
+`issue.expect` states whether a token is obtained; `$name` references a saved token; `consume` of an unknown/expired/foreign token MUST be false, as MUST a `consume` of an already-used token in `single_use` mode; a failed consume by the wrong principal MUST NOT burn the token. A `change_password` step replaces the named principal’s password with its `password` value and commits the change. A `consume` step MAY carry `"fresh": true` to require a fresh proof (§7.7). An `issue` step MAY carry a `"verifier"` key; an unknown verifier name MUST yield `expect: false` (§7.1).
 
 `lose_freshness_state` simulates loss of the stored information needed to establish whether the referenced token has been consumed. The adapter removes that information; if it is inseparable from the token, it removes the token itself. It MUST NOT simulate a new proof or issuance.
 

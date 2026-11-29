@@ -13,6 +13,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from rest_framework import serializers, viewsets
+from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.test import APIRequestFactory, force_authenticate
 from rest_framework.views import APIView
@@ -286,6 +287,18 @@ def test_scoped_viewset_does_not_combine_permission_in_one_scope_with_coverage_i
     response = SecureReadOnlyResourceViewSet.as_view({"get": "list"})(list_request)
     assert response.status_code == 200
     assert [resource["slug"] for resource in response.data] == ["res-a"]
+
+    class ReportViewSet(SecureReadOnlyResourceViewSet):
+        @action(detail=False)
+        def report(self, request):
+            return self.list(request)
+
+    for route_options in ({"detail": False}, {}):
+        request = factory.get("/resources/report/")
+        force_authenticate(request, user=org_world["user"])
+        response = ReportViewSet.as_view({"get": "report"}, **route_options)(request)
+        assert response.status_code == 200
+        assert [resource["slug"] for resource in response.data] == ["res-a"]
 
     detail_request = factory.get(f"/resources/{org_world['res_b'].pk}/")
     force_authenticate(detail_request, user=org_world["user"])

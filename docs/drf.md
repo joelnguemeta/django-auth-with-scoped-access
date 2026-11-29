@@ -28,7 +28,7 @@ those cases.
 | `ScopedReadOnlyModelViewSet` | ViewSet | Secure read-only default combining model permissions, object scope checks, and list filtering. |
 | `ScopedModelPermission` | Permission | Maps HTTP methods (`GET` → `view_*`, `POST` → `add_*`, `PUT/PATCH` → `change_*`, `DELETE` → `delete_*`). Read access requires explicit `view_*`. |
 | `ScopeObjectPermission` | Permission | Object-level permission checking if the target resource's anchor is covered by the caller's scope. |
-| `ScopeQuerySetMixin` | ViewSet Mixin | Filters collection querysets in SQL so `list` actions only return resources inside the caller's scope. |
+| `ScopeQuerySetMixin` | ViewSet Mixin | Filters collection querysets in SQL for `list` and custom `@action(detail=False)` routes that use `get_queryset()`. |
 | `ScopeWriteGuardMixin` | ViewSet Mixin | Write-guard validating that the **target** (new) scope on `create` or `update` (moving an object) is covered by the caller. |
 | `RequireReAuth` | Permission | Step-up gate requiring a valid `X-ReAuth-Token` header. |
 | `MeAccessView` | APIView | Returns the authenticated principal's effective permissions and assignments. |

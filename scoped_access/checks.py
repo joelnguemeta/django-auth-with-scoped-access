@@ -75,12 +75,21 @@ def check_scoped_access_config(app_configs, **kwargs):
         if parent:
             # Multi-hop accessors ("unit__facility") are legal: the engine
             # walks them with _follow() and joins them in ORM lookups.
-            bad_part, _final = _walk_relation_path(model_class, parent)
+            bad_part, target = _walk_relation_path(model_class, parent)
             if bad_part is not None:
                 errors.append(
                     checks.Error(
                         f"SCOPED_ACCESS: parent accessor '{parent}' on model '{model_label}' "
                         f"is invalid at segment '{bad_part}'.",
+                        id="scoped_access.E007",
+                    )
+                )
+            elif i > 0 and target._meta.label_lower != modeled[i - 1]["model"].lower():
+                errors.append(
+                    checks.Error(
+                        f"SCOPED_ACCESS: parent accessor '{parent}' on '{model_label}' reaches "
+                        f"'{target._meta.label}', but level '{modeled[i - 1]['level']}' "
+                        f"requires '{modeled[i - 1]['model']}'.",
                         id="scoped_access.E007",
                     )
                 )

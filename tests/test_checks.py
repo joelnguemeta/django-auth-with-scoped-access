@@ -74,6 +74,16 @@ def test_e007_parent_accessor_missing_on_model():
     )
 
 
+@pytest.mark.parametrize("parent", ["anchor", "anchor__parent"])
+def test_e007_rejects_parent_path_to_wrong_model(parent):
+    assert "scoped_access.E007" in _error_ids(
+        HIERARCHY=[
+            {"level": "A", "model": "testapp.GlobalThing"},
+            {"level": "B", "model": "testapp.Resource", "parent": parent},
+        ]
+    )
+
+
 def test_e007_accepts_multi_hop_parent():
     # The engine walks multi-hop accessors (_follow / _up_path): the check
     # must accept them too.
